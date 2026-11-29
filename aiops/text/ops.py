@@ -38,6 +38,8 @@ def estimate_tokens(text: str) -> int:
 
 def trim_to_tokens(text: str, max_tokens: int) -> str:
     """Cut text to a token budget at a paragraph or sentence boundary."""
+    if max_tokens < 1:
+        raise ValueError(f"max_tokens must be >= 1, got {max_tokens}")
     limit = max_tokens * 4
     if len(text) <= limit:
         return text
@@ -62,7 +64,7 @@ def compact(text: str, max_tokens: int | None = None) -> str:
         seen.add(k)
         out.append(line)
     t = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
-    return trim_to_tokens(t, max_tokens) if max_tokens else t
+    return trim_to_tokens(t, max_tokens) if max_tokens is not None else t
 
 
 def slugify(text: str, max_len: int = 60) -> str:

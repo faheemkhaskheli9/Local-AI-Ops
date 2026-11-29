@@ -13,6 +13,7 @@ This repo holds deterministic tools that save LLM tokens. Read this before worki
 
 1. Put a pure function in the right module (`aiops/<area>/`). Create a new area folder with `__init__.py` if none fits.
 2. Make it deterministic: no randomness, no time-dependent output, stable sort orders, explicit tie-breaks.
+   Bound numbers with `Annotated[int, Min(1)]`; raise `AiopsError(..., code=...)` (`aiops.core.errors`) for failures a caller can act on.
 3. Heavy dependencies are optional: import them inside the function and add them to an extra in `pyproject.toml`.
 4. If it calls a model, go through `aiops.core.llm` (temperature 0, seed, cache), or wrap it with `@cached`.
 5. Add a test in `tests/` that runs without network, GPU or optional extras.

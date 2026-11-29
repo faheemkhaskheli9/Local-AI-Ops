@@ -1,4 +1,8 @@
-"""Expose the shared registry over MCP stdio; every call goes through `bind`/`dispatch`."""
+"""Expose the shared registry over MCP stdio; every call goes through `bind`/`dispatch`.
+
+Failures reach the client as an error result whose text is
+`{"error": {"code", "message", "hint"}}`.
+"""
 from __future__ import annotations
 
 import functools
@@ -6,7 +10,7 @@ import inspect
 import json
 from typing import Any, get_type_hints
 
-from aiops.registry import ToolSpec, bind, dispatch, get_tool, list_tools
+from aiops.registry import AiopsError, ToolSpec, bind, dispatch, get_tool, list_tools
 
 
 def _sdk():
@@ -34,7 +38,7 @@ def _pre_parse(spec: ToolSpec, arguments: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _wrapper(spec: ToolSpec):
+def _wrapper(spec: ToolSpec, ToolError: type[Exception]):
     """Same name, signature and docstring as the tool; the body calls `dispatch`."""
     hints = get_type_hints(spec.function)
     signature = inspect.signature(spec.function)
@@ -42,7 +46,10 @@ def _wrapper(spec: ToolSpec):
 
     @functools.wraps(spec.function)
     def call(**arguments):
-        return dispatch(spec.name, arguments)
+        try:
+            return dispatch(spec.name, arguments)
+        except AiopsError as exc:  # the SDK passes ToolError text through to the client
+            raise ToolError(exc.to_json()) from exc
 
     call.__signature__ = signature.replace(parameters=params,
                                            return_annotation=hints.get("return", Any))
@@ -63,13 +70,13 @@ def build():
                 if isinstance(arguments, dict):
                     arguments = _pre_parse(get_tool(name), arguments)
                 bind(name, arguments)
-            except (TypeError, ValueError, PermissionError) as exc:
-                raise ToolError(str(exc)) from exc
+            except AiopsError as exc:
+                raise ToolError(exc.to_json()) from exc
             return await super().call_tool(name, arguments, *args, **kwargs)
 
     server = _Server("aiops")
     for spec in list_tools():
-        server.tool(name=spec.name, description=spec.description)(_wrapper(spec))
+        server.tool(name=spec.name, description=spec.description)(_wrapper(spec, ToolError))
         # Advertise the registry schema, identical to the OpenAI/Anthropic exports.
         server._tool_manager.get_tool(spec.name).parameters = spec.parameters()
     return server

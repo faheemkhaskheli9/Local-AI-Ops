@@ -10,20 +10,42 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import urllib.error
 import urllib.request
 
 from .cache import Cache, default_cache, stable_hash
+from .errors import AiopsError
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 OLLAMA_MODEL = os.environ.get("AIOPS_LOCAL_MODEL", "qwen2.5:7b")
 CLAUDE_MODEL = os.environ.get("AIOPS_CLAUDE_MODEL", "claude-haiku-5-5")
 
 
-def _post(url: str, body: dict, headers: dict, timeout: int = 300) -> dict:
+def _timeout() -> float:
+    return float(os.environ.get("AIOPS_LLM_TIMEOUT", "300"))
+
+
+def _post(url: str, body: dict, headers: dict, timeout: float | None = None) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read())
+    timeout = _timeout() if timeout is None else timeout
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:500]
+        raise AiopsError(f"{url} returned HTTP {exc.code}: {detail}",
+                         code="LLM_HTTP_ERROR") from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise AiopsError(f"No answer from {url} within {timeout:g}s", code="TIMEOUT",
+                         hint="Raise AIOPS_LLM_TIMEOUT or use a smaller model.") from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            raise AiopsError(f"No answer from {url} within {timeout:g}s", code="TIMEOUT",
+                             hint="Raise AIOPS_LLM_TIMEOUT or use a smaller model.") from exc
+        raise AiopsError(f"Cannot reach {url}: {exc.reason}",
+                         code="LLM_UNREACHABLE") from exc
 
 
 def local(prompt: str, *, schema: dict | None = None, system: str | None = None,
@@ -47,8 +69,22 @@ def local(prompt: str, *, schema: dict | None = None, system: str | None = None,
     key = stable_hash(body)
     if use_cache and (hit := c.get("llm.local", key)) is not None:
         return hit
-    raw = _post(f"{(host or OLLAMA_HOST).rstrip('/')}/api/generate", body, {})["response"]
-    out = json.loads(raw) if schema else raw.strip()
+    base = (host or OLLAMA_HOST).rstrip("/")
+    try:
+        raw = _post(f"{base}/api/generate", body, {})["response"]
+    except AiopsError as exc:
+        if exc.code == "LLM_UNREACHABLE":
+            raise AiopsError(f"Ollama is not running at {base}", code="OLLAMA_DOWN",
+                             hint="Start it with `ollama serve`, or set OLLAMA_HOST.") from exc
+        raise
+    if schema:
+        try:
+            out = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise AiopsError(f"Model returned invalid JSON: {exc}", code="INVALID_JSON",
+                             hint="Simplify the schema or try another model.") from exc
+    else:
+        out = raw.strip()
     c.set("llm.local", key, out)
     return out
 
@@ -70,7 +106,8 @@ def claude(prompt: str, *, system: str | None = None, model: str | None = None,
         return hit
     key_env = os.environ.get("ANTHROPIC_API_KEY")
     if not key_env:
-        raise RuntimeError("Set ANTHROPIC_API_KEY to use aiops.core.llm.claude")
+        raise AiopsError("ANTHROPIC_API_KEY is not set", code="MISSING_CREDENTIAL",
+                         hint="Export ANTHROPIC_API_KEY to use aiops.core.llm.claude.")
     data = _post("https://api.anthropic.com/v1/messages", body,
                  {"x-api-key": key_env, "anthropic-version": "2023-06-01"})
     out = "".join(b.get("text", "") for b in data.get("content", []))

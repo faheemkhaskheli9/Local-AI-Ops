@@ -59,6 +59,14 @@ Tools: `file_to_text`, `compact_text`, `count_tokens`, `text_diff`, `job_check`,
 
 Every MCP call is checked by the same registry as `dispatch`: wrong types, unknown arguments and unknown tools are rejected before the tool runs. `job_check` uses built-in defaults unless you pass `config_path` or set `AIOPS_JOBS_CONFIG` in the MCP server's environment.
 
+Limits and errors (same for `dispatch`, MCP and the CLI):
+
+- `max_tokens` must be at least 1.
+- Arguments over `AIOPS_MAX_INPUT_CHARS` (default 1,000,000) are rejected before the tool runs.
+- Text results over `AIOPS_MAX_OUTPUT_CHARS` (default 200,000) are cut and end with `[aiops: output truncated to N of M characters]`; larger structured results are an error, never partial data.
+- Local model calls time out after `AIOPS_LLM_TIMEOUT` seconds (default 300).
+- Failures are `{"error": {"code", "message", "hint"}}`, for example `INVALID_ARGUMENTS`, `FILE_NOT_FOUND`, `DEPENDENCY_MISSING`, `OLLAMA_DOWN`, `INVALID_JSON`, `TIMEOUT`. In Python they are `aiops.registry.AiopsError`; the CLI prints `error [CODE]: message` and exits with 1.
+
 ## Examples
 
 ```bash

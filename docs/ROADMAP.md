@@ -158,7 +158,7 @@ Targets are set **after** v0.3 produces baselines, never before.
 
 ## 7. Immediate next actions
 
-1. #3: validate `max_tokens` and return structured errors (G3, G4).
-2. #4: Python 3.10–3.13 matrix, golden tests, `ruff` and `pytest-cov` (CI triggers already cover all paths).
+1. #4: Python 3.10–3.13 matrix, golden tests, `ruff` and `pytest-cov` (CI triggers already cover all paths).
+2. #7 (local part): `AIOPS_ALLOWED_DIRS` for `file_to_text` and `job_check` paths (G2).
 
 System design: [ARCHITECTURE.md](ARCHITECTURE.md).

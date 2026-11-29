@@ -1,19 +1,21 @@
 """Adapt EXISTING implementation modules to agent protocols (no reimplementations)."""
 from __future__ import annotations
 
-from aiops.registry import tool
+from typing import Annotated
+
+from aiops.registry import Min, tool
 
 
-@tool(name="file_to_text")
-def file_to_text(path: str, max_tokens: int = 4000) -> str:
+@tool(name="file_to_text", version=2)
+def file_to_text(path: str, max_tokens: Annotated[int, Min(1)] = 4000) -> str:
     """Extract compact text from a local PDF, DOCX, HTML, CSV, JSON or text file."""
     from aiops.docs.extract import to_text
     from aiops.text.ops import compact
     return compact(to_text(path), max_tokens)
 
 
-@tool(name="compact_text")
-def compact_text(text: str, max_tokens: int = 2000) -> str:
+@tool(name="compact_text", version=2)
+def compact_text(text: str, max_tokens: Annotated[int, Min(1)] = 2000) -> str:
     """Clean text, remove boilerplate and duplicates, then trim to a budget."""
     from aiops.text.ops import compact
     return compact(text, max_tokens)

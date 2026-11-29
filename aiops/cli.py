@@ -26,8 +26,29 @@ def _read(path: str) -> str:
     return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
 
 
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {number}")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    """Run a command; known failures print `error [CODE]: message` and return 1."""
+    from aiops.core.errors import from_exception
+    try:
+        return _main(sys.argv[1:] if argv is None else argv)
+    except Exception as exc:
+        error = from_exception(exc)
+        if error.code == "INTERNAL_ERROR":
+            raise  # keep the traceback for real bugs
+        print(f"error [{error.code}]: {error.message}", file=sys.stderr)
+        if error.hint:
+            print(f"hint: {error.hint}", file=sys.stderr)
+        return 1
+
+
+def _main(argv: list[str]) -> int:
     if argv[:1] == ["kb"]:
         from aiops.kb import main as kb_main
         return kb_main(argv[1:])
@@ -40,13 +61,13 @@ def main(argv: list[str] | None = None) -> int:
     groups = ap.add_subparsers(dest="group", required=True)
 
     t = groups.add_parser("text").add_subparsers(dest="cmd", required=True)
-    c = t.add_parser("compact"); c.add_argument("file"); c.add_argument("--max-tokens", type=int)
+    c = t.add_parser("compact"); c.add_argument("file"); c.add_argument("--max-tokens", type=_positive)
     t.add_parser("tokens").add_argument("file")
     d = t.add_parser("diff"); d.add_argument("a"); d.add_argument("b")
 
     dc = groups.add_parser("docs").add_subparsers(dest="cmd", required=True)
     tt = dc.add_parser("totext"); tt.add_argument("file")
-    tt.add_argument("--compact", action="store_true"); tt.add_argument("--max-tokens", type=int)
+    tt.add_argument("--compact", action="store_true"); tt.add_argument("--max-tokens", type=_positive)
 
     y = groups.add_parser("yt").add_subparsers(dest="cmd", required=True)
     tr = y.add_parser("transcribe"); tr.add_argument("audio")
@@ -79,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         from aiops.docs.extract import to_text
         from aiops.text.ops import compact
         out = to_text(a.file)
-        print(compact(out, a.max_tokens) if a.compact or a.max_tokens else out)
+        print(compact(out, a.max_tokens) if a.compact or a.max_tokens is not None else out)
 
     elif a.group == "yt":
         from aiops.youtube import tools as yt

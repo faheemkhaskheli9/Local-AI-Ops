@@ -10,7 +10,7 @@ import pytest
 
 from aiops.cli import main
 from aiops.export import export
-from aiops.registry import dispatch, list_tools
+from aiops.registry import AiopsError, dispatch, list_tools
 
 SRT = """1
 00:00:00,000 --> 00:00:04,000
@@ -96,8 +96,9 @@ def test_job_check_skips_llm_and_uses_skip_list(tmp_path, monkeypatch):
     monkeypatch.setenv("AIOPS_JOBS_CONFIG", str(tmp_path / "config.yaml"))
     del args["config_path"]
     assert dispatch("job_check", args)["status"] == "filtered_out"
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(AiopsError) as err:
         dispatch("job_check", {**args, "config_path": str(tmp_path / "missing.yaml")})
+    assert err.value.code == "FILE_NOT_FOUND"
 
 
 def test_kb_validate_reports_the_date_it_used():
@@ -183,7 +184,9 @@ def test_mcp_stdio_server_starts_and_lists_tools():
         send({"id": 3, "method": "tools/call",
               "params": {"name": "count_tokens", "arguments": {"text": 3}}})
         result = json.loads(proc.stdout.readline())["result"]
-        assert result["isError"] and "must be string" in result["content"][0]["text"]
+        assert result["isError"]
+        error = json.loads(result["content"][0]["text"])["error"]
+        assert error["code"] == "INVALID_ARGUMENTS" and "must be string" in error["message"]
     finally:
         proc.stdin.close()
         proc.wait(timeout=30)
